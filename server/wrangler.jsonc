@@ -1,0 +1,14 @@
+{
+  "name": "dictator",
+  "main": "src/index.js",
+  "compatibility_date": "2026-12-30",
+  "observability": { "enabled": true, "traces": { "enabled": true } },
+  "routes": [{ "pattern": "dictator.dreambuildsjoinery.com", "custom_domain": true }],
+  "durable_objects": { "bindings": [{ "name": "METER", "class_name": "Meter" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Meter"] }],
+  // Per day. A dictation is about 2 requests plus the seconds you talk.
+  "vars": { "PERSON_REQUESTS": "500", "PERSON_SECONDS": "5400", "TOTAL_REQUESTS": "2000", "TOTAL_SECONDS": "18000" }
+  // Secrets, set in the Cloudflare dashboard and never in this file:
+  //   GEMINI_API_KEY   the shared Google key
+  //   ACCESS_CODES     Name:code, Name:code   (each code at least 8 characters)
+}

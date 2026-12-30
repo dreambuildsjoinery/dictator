@@ -1,0 +1,20 @@
+# Every change on the main branch becomes a new version, and every Dictator picks it up by itself.
+name: Release
+on:
+  push:
+    branches: [main]
+    paths: ["src/**", "tests/**", "VERSION", "build.sh", "dictator.ico", ".github/workflows/release.yml"]
+permissions:
+  contents: write
+concurrency: release
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update -q && sudo apt-get install -y -q mono-mcs mono-devel
+      - run: bash build.sh "$(cat VERSION).${{ github.run_number }}"
+      - run: bash tests/run.sh
+      - run: gh release create "v$(cat VERSION).${{ github.run_number }}.0" out/Dictator.exe out/version.json --target "$GITHUB_SHA" --title "Dictator $(cat VERSION).${{ github.run_number }}" --notes "$(git log -1 --pretty=%B)"
+        env:
+          GH_TOKEN: ${{ github.token }}

@@ -1,0 +1,5 @@
+out/
+src/Version.cs
+node_modules/
+.dev.vars
+.wrangler/
