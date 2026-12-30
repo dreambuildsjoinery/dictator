@@ -112,7 +112,7 @@ namespace Dictator
 
         public static string ClassOf(IntPtr h) { var s = new StringBuilder(128); GetClassName(h, s, 128); return s.ToString(); }
 
-        static bool IsTerminal(IntPtr h)
+        public static bool IsTerminal(IntPtr h)
         {
             string c = ClassOf(h);
             return c == "ConsoleWindowClass" || c == "CASCADIA_HOSTING_WINDOW_CLASS" || c == "mintty" || c == "PuTTY";
@@ -202,6 +202,37 @@ namespace Dictator
             await Task.Delay(450);      // slow apps read the clipboard late
             Restore(old);
             return true;
+        }
+
+        // Asks the program for the selected text by copying it. The clipboard is put back.
+        public static async Task<string> Peek()
+        {
+            for (int i = 0; i < 16 && ModifierHeld(); i++) await Task.Delay(25);
+            if (ModifierHeld()) return "";
+            var old = Backup();
+            uint before = GetClipboardSequenceNumber();
+            string s = await CopySelection(-300);
+            if (GetClipboardSequenceNumber() == before) return "";
+            Restore(old);
+            // some editors copy the whole line when nothing is selected
+            string t = s.TrimEnd('\r', '\n');
+            return t.Length < s.Length && t.IndexOf('\n') < 0 ? "" : s;
+        }
+
+        // Puts new text over the selected text, after checking that it is still the same selection.
+        public static async Task<bool> ReplaceSelected(IntPtr window, string was, string text)
+        {
+            if (!await BringBack(window)) return false;
+            await ModifiersUp();
+            var old = Backup();
+            try
+            {
+                if (Squash(await CopySelection(400)) != Squash(was)) return false;
+                await PasteText(text);
+                await Task.Delay(450);
+                return true;
+            }
+            finally { Restore(old); }
         }
 
         static string Squash(string s)

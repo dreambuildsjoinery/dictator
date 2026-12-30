@@ -141,7 +141,7 @@ namespace Dictator
             b1.Click += (s, e) => Grab(b1, true); b2.Click += (s, e) => Grab(b2, false);
             page.Controls.Add(b1); page.Controls.Add(b2); y += 46;
             Note("Logitech G502: the side buttons work straight away. For any other button, open G HUB, give it a key such as F9, then press that button here.");
-            Note("Press once to talk, press again to stop.\r\nHold it, explain what you want to say, and let go: it writes the message for you.\r\nPress twice quickly: it suggests a reply (needs the option below).");
+            Note("Press once to talk, press again to stop.\r\nHold it, explain what you want to say, and let go: it writes the message for you.\r\nSelect any text first, then press once: change its tone, or get a reply to it.\r\nPress twice quickly: it suggests a reply (needs the option below).");
 
             Head("3. How it writes");
             tone = Pick("Tone when it writes for me");

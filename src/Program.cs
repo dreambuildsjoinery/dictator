@@ -63,7 +63,7 @@ namespace Dictator
     class App : ApplicationContext
     {
         const string SuggestName = "Suggest reply";
-        enum State { Idle, Pending, Talking, Explaining, Working, Tones, Message }
+        enum State { Idle, Pending, Talking, Explaining, Working, Tones, Message, Placing }
 
         // The text we put in a box, and its versions.
         class Session
@@ -71,6 +71,11 @@ namespace Dictator
             public IntPtr Window;
             public string Original, Current;
             public string Active;       // tone name, or null for the words as said
+            public string ReplyTo;      // the selected message this answers
+            public bool Picked;         // text you selected yourself
+            public bool Untouched;      // it is still selected, nothing swapped yet
+            public string Lead = "", Trail = "";    // spaces around the selected words
+            public string Wrap(string t) { return Lead + t + Trail; }
             public bool Suggested;      // a reply worked out from the conversation
             public bool Composed;       // written by Gemini, not dictated
             public string BaseTone;
@@ -78,7 +83,7 @@ namespace Dictator
             public Dictionary<string, string> Versions = new Dictionary<string, string>();
         }
 
-        class Start { public Typist Half; public IntPtr Window; public Anchor Where; public Point Mouse; public byte[] Picture; }
+        class Start { public string Selected = ""; public bool CanType = true; public Typist Half; public IntPtr Window; public Anchor Where; public Point Mouse; public byte[] Picture; }
 
         readonly Hooks hooks = new Hooks();
         readonly Recorder rec = new Recorder();
@@ -115,8 +120,8 @@ namespace Dictator
 
             hooks.Down += () => Ui(ButtonDown);
             hooks.Up += () => Ui(ButtonUp);
-            hooks.Typed += () => { Touch(); if (state == State.Tones || state == State.Message) Ui(() => { if (state == State.Tones || state == State.Message) Close(); }); };
-            hooks.Clicked += (x, y) => { if (!bar.Holds(x, y)) Touch(); if (state == State.Tones || state == State.Message) Ui(() => { if ((state == State.Tones || state == State.Message) && !bar.Holds(x, y)) Close(); }); };
+            hooks.Typed += () => { Touch(); if (state == State.Tones || state == State.Message || state == State.Placing) Ui(() => { if (state == State.Tones || state == State.Message || state == State.Placing) Close(); }); };
+            hooks.Clicked += (x, y) => { if (!bar.Holds(x, y)) Touch(); if (state == State.Placing) Ui(() => { if (state == State.Placing && !bar.Holds(x, y)) PlaceReply(); }); if (state == State.Tones || state == State.Message) Ui(() => { if ((state == State.Tones || state == State.Message) && !bar.Holds(x, y)) Close(); }); };
             hooks.Start();
             Focus.Warm();
             UseKeys();
@@ -257,10 +262,10 @@ namespace Dictator
         void ButtonDown()
         {
             if (state == State.Talking) { Finish(); return; }
-            if (state != State.Idle && state != State.Tones && state != State.Message) return;
+            if (state != State.Idle && state != State.Tones && state != State.Message && state != State.Placing) return;
             if (Settings.Secret.Length == 0) { OpenSettings(); return; }
 
-            adding = state == State.Tones && session != null && !session.Composed && Focus.GetForegroundWindow() == session.Window;
+            adding = state == State.Tones && session != null && !session.Composed && !session.Picked && Focus.GetForegroundWindow() == session.Window;
             hide.Stop();
             lastUse = downAt = DateTime.UtcNow;
             NewJob();
@@ -269,31 +274,72 @@ namespace Dictator
             catch (Exception e) { DropLive(false); bar.Place(new Anchor(), Cursor.Position); Say(e.Message, null); return; }
             state = State.Pending; talked.Restart();
             hold.Stop(); hold.Start();
-            starting = Prepare(adding);
-            Beep(true);
+            starting = Prepare(adding, false);
+            ShowWhenPlaced(job);
+        }
+
+        // "Dictate instead" on selected text: your words replace the selection.
+        void DictateOver()
+        {
+            NewJob(); hide.Stop(); adding = false; lastUse = downAt = DateTime.UtcNow;
+            StartLive();
+            try { rec.Start(Settings.Data.Microphone); }
+            catch (Exception e) { DropLive(false); Say(e.Message, null); return; }
+            state = State.Talking; talked.Restart();
+            starting = Prepare(false, true);
             ShowWhenPlaced(job);
         }
 
         void ButtonUp()
         {
             hold.Stop();
-            if (state == State.Pending) { state = State.Talking; ShowListening(); }
+            if (state == State.Pending) { state = State.Talking; if (!TakeSelected()) ShowListening(); }
             else if (state == State.Explaining) Finish();
         }
 
         async void ShowWhenPlaced(int mine)
         {
-            await starting;
-            if (mine == job && (state == State.Pending || state == State.Talking || state == State.Explaining)) ShowListening();
+            var at = await starting;
+            if (mine != job) return;
+            if (at.Selected.Length == 0) Beep(true);
+            if (state == State.Talking && TakeSelected()) return;
+            if ((state == State.Pending || state == State.Talking || state == State.Explaining)) ShowListening();
+        }
+
+        // Text was selected when you pressed: offer tones for it instead of listening.
+        bool TakeSelected()
+        {
+            if (!starting.IsCompleted || starting.Result.Selected.Length == 0) return false;
+            var at = starting.Result;
+            rec.Stop(); DropLive(false); NewJob();
+            string all = at.Selected, core = all.Trim();
+            if (core.Length > 12000) { Say("That is a lot of text. Select a smaller part.", null); return true; }
+            int from = all.IndexOf(core, StringComparison.Ordinal);
+            session = new Session
+            {
+                Window = at.Window, Original = core, Picked = true, Untouched = true, Picture = null,
+                Lead = all.Substring(0, from), Trail = all.Substring(from + core.Length), Current = all
+            };
+            adding = false;
+            ShowTones(false);
+            return true;
         }
 
         // Puts the cursor in the box under the mouse and notes where everything is.
-        async Task<Start> Prepare(bool continuing)
+        async Task<Start> Prepare(bool continuing, bool ignoreSelected)
         {
             var s = new Start { Mouse = Cursor.Position };
             try
             {
-                if (!continuing && Settings.Data.ClickIntoBox && await Focus.ShouldClickHere())
+                bool front = Focus.MouseInFront();
+                if (!ignoreSelected && front)       // look before any click, because a click would unselect it
+                {
+                    string sel = await Focus.Selected();
+                    if (sel == null) sel = Focus.CopyIsSafe() ? await Input.Peek() : "";
+                    if (sel.Trim().Length > 1) s.Selected = sel;
+                }
+                if (s.Selected.Length > 0) { adding = false; continuing = true; }
+                if (!continuing && !ignoreSelected && Settings.Data.ClickIntoBox && await Focus.ShouldClickHere())
                 {
                     Input.Click();
                     await Task.Delay(120);
@@ -305,6 +351,7 @@ namespace Dictator
             }
             catch { }
             if (s.Where == null) s.Where = new Anchor();
+            if (s.Selected.Length > 0 || ignoreSelected) s.Where.NeedSpace = false;
             bar.Place(s.Where, s.Mouse);
             return s;
         }
@@ -535,11 +582,17 @@ namespace Dictator
             }
             state = State.Tones;
             var c = new List<Chip>();
-            if (!session.Composed) c.Add(new Chip { Text = "As I said it", Active = session.Active == null, Do = () => Change(null) });
+            if (!session.Composed) c.Add(new Chip { Text = session.Picked ? "As it was" : "As I said it", Active = session.Active == null, Do = () => Change(null) });
             foreach (var t in Settings.Tones)
             {
                 var tone = t;
                 c.Add(new Chip { Text = t.Name, Active = session.Active == t.Name, Do = () => Change(tone) });
+            }
+            if (session.Picked && session.Untouched)
+            {
+                string message = session.Original;
+                c.Add(new Chip { Text = SuggestName, Do = () => { if (state == State.Tones) AnswerSelected(message, null); } });
+                c.Add(new Chip { Text = "Dictate instead", Do = DictateOver });
             }
             if (session.Suggested) c.Add(new Chip { Text = "Another idea", Do = SuggestAgain });
             else if (!session.Composed && session.Picture != null)
@@ -574,13 +627,22 @@ namespace Dictator
         async Task Swap(Session s, string next, string name, int mine)
         {
             lastText = next;
-            if (!await Input.Replace(s.Window, s.Current, next))
+            if (s.Untouched && !await Focus.CanTypeHere(true))
             {
-                Input.SetText(next, false);
-                Say("Your text changed, so I left it alone. The new version is copied.", null);
+                if (mine != job) return;        // you selected text that cannot be changed, like someone's message
+                waitingFor = null; waitingTone = Settings.Tones.Find(t => t.Name == name) ?? Settings.DefaultTone;
+                HoldUp(next, null);
                 return;
             }
-            s.Current = next; s.Active = name;
+            string full = s.Wrap(next);
+            bool ok = s.Untouched ? await Input.ReplaceSelected(s.Window, s.Current, full) : await Input.Replace(s.Window, s.Current, full);
+            if (!ok)
+            {
+                Input.SetText(next, false);
+                Say(s.Untouched ? "The text is no longer selected. The new version is copied." : "Your text changed, so I left it alone. The new version is copied.", null);
+                return;
+            }
+            s.Current = full; s.Active = name; s.Untouched = false;
             if (mine == job) await ShowTones(true);
         }
 
@@ -606,9 +668,65 @@ namespace Dictator
                 int mine = job; var tone = Settings.DefaultTone;
                 string text = await Gemini.Reply(tone, at.Picture, avoid, cancel.Token);
                 if (mine != job) return;
-                if (text.Length == 0) { Say("I don't see a message to answer in this window.", null); return; }
+                if (text.Length == 0) { Say("I don't see a message to answer. Select it, then press your button.", null); return; }
                 await PutNew(at, text, tone, at.Picture, true);
             });
+        }
+
+        // Works out a reply to the text you selected. It never goes over that text:
+        // it waits in the bar until you click the box where it should go.
+        string waitingReply, waitingFor;
+        Tone waitingTone;
+
+        async void AnswerSelected(string message, string avoid)
+        {
+            NewJob();
+            await Try(async () =>
+            {
+                Working("Thinking of a reply");
+                int mine = job;
+                string text = await Gemini.ReplyTo(message, Settings.DefaultTone, avoid, cancel.Token);
+                if (mine != job) return;
+                if (text.Length == 0) { Say("I could not think of a reply to that. Try selecting more of it.", null); return; }
+                waitingFor = message; waitingTone = Settings.DefaultTone;
+                HoldUp(text, new Chip { Text = "Another idea", Do = () => AnswerSelected(message, text) });
+            });
+        }
+
+        // Shows finished text in the bar until you click where it should go.
+        void HoldUp(string text, Chip extra)
+        {
+            waitingReply = lastText = text;
+            Input.SetText(text, false);
+            state = State.Placing;
+            string shown = text.Replace("\r\n", "\n");
+            if (shown.Length > 420) shown = shown.Substring(0, 400).TrimEnd() + "...";
+            var c = new List<Chip>();
+            if (extra != null) c.Add(extra);
+            c.Add(new Chip { Close = true, Do = Close });
+            bar.Display(shown + "\n\nClick the box where you want it, or paste it with Ctrl + V.", false, c);
+        }
+
+        bool placing;
+        async void PlaceReply()
+        {
+            if (placing) return;
+            placing = true;
+            try
+            {
+                int mine = job;
+                await Task.Delay(180);      // let the click land
+                if (mine != job || state != State.Placing || !await Focus.CanTypeHere(false)) return;     // not a text box: keep waiting
+                var at = new Start { Mouse = Cursor.Position, Window = Focus.GetForegroundWindow(), Where = await Focus.Find() };
+                if (mine != job || state != State.Placing) return;
+                state = State.Working;
+                await Try(async () =>
+                {
+                    await PutNew(at, waitingReply, waitingTone, null, waitingFor != null);
+                    if (session != null) session.ReplyTo = waitingFor;
+                });
+            }
+            finally { placing = false; }
         }
 
         async void SuggestAgain()
@@ -619,9 +737,10 @@ namespace Dictator
             {
                 Working("Thinking of a reply");
                 int mine = job; var s = session; var tone = Settings.DefaultTone;
-                string text = await Gemini.Reply(tone, s.Picture, s.Current, cancel.Token);
+                string text = s.ReplyTo != null ? await Gemini.ReplyTo(s.ReplyTo, tone, s.Current, cancel.Token)
+                    : await Gemini.Reply(tone, s.Picture, s.Current, cancel.Token);
                 if (mine != job) return;
-                if (text.Length == 0) { Say("I don't see a message to answer in this window.", null); return; }
+                if (text.Length == 0) { Say("I don't see a message to answer. Select it, then press your button.", null); return; }
                 if (!s.Suggested) { await Swap(s, text, SuggestName, mine); return; }   // your own words stay under As I said it
                 await Swap(s, text, tone.Name, mine);
                 if (s.Current == text) { s.Original = text; s.BaseTone = tone.Name; s.Versions.Clear(); }

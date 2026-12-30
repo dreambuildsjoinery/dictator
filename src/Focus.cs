@@ -52,6 +52,11 @@ namespace Dictator
         int MoveEndpointByUnit(int endpoint, int unit, int count);
     }
 
+    [ComImport, Guid("32eba289-3583-42c9-9c59-3b6d9a1e9b6a"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface IUITextPattern { void _1(); void _2(); IUIRanges GetSelection(); }
+    [ComImport, Guid("ce4ae76a-e717-4c98-81ea-47371d028eb6"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface IUIRanges { int Length(); IUIRange GetElement(int i); }
+
     public class Anchor
     {
         public Rectangle Caret = Rectangle.Empty;
@@ -161,6 +166,70 @@ namespace Dictator
 
         // The first question to Windows is slow, so ask one early.
         public static void Warm() { Task.Run(() => { try { Uia.GetFocusedElement(); } catch { } }); }
+
+        // Is the mouse over the window you are working in?
+        public static bool MouseInFront()
+        {
+            var p = System.Windows.Forms.Cursor.Position;
+            IntPtr under = GetAncestor(WindowFromPoint(new PT { x = p.X, y = p.Y }), 2);
+            int pid; GetWindowThreadProcessId(under, out pid);      // our own bar may be under the mouse
+            return under == GetForegroundWindow() || pid == System.Diagnostics.Process.GetCurrentProcess().Id;
+        }
+
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowText(IntPtr h, StringBuilder s, int n);
+
+        // Is the typing cursor in a place where text can go?
+        public static Task<bool> CanTypeHere(bool unsure)
+        {
+            return Limit(() =>
+            {
+                IntPtr fg = GetForegroundWindow(); int pid;
+                var title = new StringBuilder(300); GetWindowText(fg, title, 300);
+                if (title.ToString().Contains("Google Docs")) return true;
+                var g = new GUI { size = Marshal.SizeOf(typeof(GUI)) };
+                if (GetGUIThreadInfo(GetWindowThreadProcessId(fg, out pid), ref g) && g.focus != IntPtr.Zero)
+                {
+                    string c = Input.ClassOf(g.focus).ToLowerInvariant();
+                    if (c == "edit" || c.StartsWith("richedit") || c == "scintilla") return true;
+                }
+                return Editable(Uia.GetFocusedElement());
+            }, 700, unsure);
+        }
+
+        // The selected text. "" means nothing is selected, null means Windows could not say.
+        public static Task<string> Selected()
+        {
+            return Limit(() =>
+            {
+                var title = new StringBuilder(300); GetWindowText(GetForegroundWindow(), title, 300);
+                if (title.ToString().Contains("Google Docs")) return null;      // draws its own page, so only a copy can tell
+                var e = Uia.GetFocusedElement();
+                if (true.Equals(Prop(e, 30019))) return "";                     // never a password
+                var walk = Uia.ControlViewWalker();
+                for (int up = 0; up < 5 && e != null; up++)
+                {
+                    var tp = e.GetCurrentPattern(10014) as IUITextPattern;
+                    if (tp != null)
+                    {
+                        var r = tp.GetSelection();
+                        var all = new StringBuilder();
+                        for (int i = 0, n = r == null ? 0 : r.Length(); i < n; i++) all.Append(r.GetElement(i).GetText(30000));
+                        return all.ToString();
+                    }
+                    e = walk.GetParentElement(e);
+                }
+                return null;
+            }, 500, (string)null);
+        }
+
+        // Programs where a copy without selected text would do something else.
+        public static bool CopyIsSafe()
+        {
+            var title = new StringBuilder(300); GetWindowText(GetForegroundWindow(), title, 300);
+            string c = Input.ClassOf(GetForegroundWindow());
+            return !title.ToString().Contains("Google Sheets") && !Input.IsTerminal(GetForegroundWindow())
+                && c != "XLMAIN" && c != "CabinetWClass" && c != "Progman" && c != "WorkerW";
+        }
 
         static readonly Anchor none = new Anchor();
 
