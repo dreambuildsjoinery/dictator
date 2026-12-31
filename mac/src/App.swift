@@ -36,7 +36,7 @@ final class Begin { var selected = "", place = Place(), at = Anchor(), mouse = C
     private var updated: Bool { CommandLine.arguments.contains("--updated") }
 
     func applicationDidFinishLaunching(_ n: Notification) {
-        bar.level = { [unowned self] in reader?.level ?? rec.level }
+        bar.loudness = { [unowned self] in reader?.level ?? rec.level }
         bar.seconds = { [unowned self] in reader?.seconds ?? clockNow() - talked }
         bar.readAt = { [unowned self] in readEnded ? 1e9 : reader?.at ?? 0 }
         bar.tick = { [unowned self] in eachFrame() }

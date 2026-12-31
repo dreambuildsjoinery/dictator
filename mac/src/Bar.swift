@@ -19,7 +19,7 @@ final class Chip {
     // what is shown
     private var label = "", listening = false, dots = false, panel = false, follow = false, chips: [Chip] = []
     private var words = "", hint = "", solid = 0, text: [String] = [], spots: [CGRect] = [], textTop: CGFloat = 0, textR = CGRect.zero
-    var level: () -> Float = { 0 }, seconds: () -> Double = { 0 }, readAt: () -> Double = { 0 }, tick: () -> Void = {}
+    var loudness: () -> Float = { 0 }, seconds: () -> Double = { 0 }, readAt: () -> Double = { 0 }, tick: () -> Void = {}
     var still = false                           // nothing is moving in it
 
     // place
@@ -37,12 +37,11 @@ final class Chip {
 
     init() {
         super.init(contentRect: CGRect(x: 0, y: 0, width: 100, height: 40), styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
-        isOpaque = false; backgroundColor = .clear; hasShadow = false; level0(); hidesOnDeactivate = false; isReleasedWhenClosed = false
+        isOpaque = false; backgroundColor = .clear; hasShadow = false; level = .popUpMenu; hidesOnDeactivate = false; isReleasedWhenClosed = false
         collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]; animationBehavior = .none; becomesKeyOnlyIfNeeded = true
         sharingType = Settings.test("DICTATOR_TEST_FOLDER") == nil ? .none : .readOnly          // stays out of the conversation picture
         view.bar = self; contentView = view
     }
-    private func level0() { (self as NSWindow).level = .popUpMenu }
     override var canBecomeKey: Bool { false }
     override var canBecomeMain: Bool { false }
 
@@ -195,7 +194,7 @@ final class Chip {
     }
 
     private func hear(_ dt: Double) {
-        let l = CGFloat(level()); loud = Bar.near(loud, l, dt, l > loud ? 0.022 : 0.09); wave[bars] = max(wave[bars], loud); phase += dt / 0.052
+        let l = CGFloat(loudness()); loud = Bar.near(loud, l, dt, l > loud ? 0.022 : 0.09); wave[bars] = max(wave[bars], loud); phase += dt / 0.052
         while phase >= 1 { wave.removeFirst(); wave.append(loud); phase -= 1 }
         let s = Int(seconds()), c = "\(s / 60):" + String(format: "%02d", s % 60)
         if c != clock { clockOld = clock; clock = c; clockAt = t }
@@ -278,7 +277,7 @@ final class Chip {
         clip(clockR.insetBy(dx: -4, dy: 4)) {
             for i in new.indices {
                 let w: CGFloat = new[i] == ":" ? 4.5 : 8.2
-                func one(_ c: Character, _ dy: CGFloat, _ a: CGFloat) { let s = styled(String(c), font, paper.withAlphaComponent(content * a)); middle(s, x + (w - s.size().width) / 2, clockR.offsetBy(dx: 0, dy: dy)) }
+                @MainActor func one(_ c: Character, _ dy: CGFloat, _ a: CGFloat) { let s = styled(String(c), font, paper.withAlphaComponent(content * a)); middle(s, x + (w - s.size().width) / 2, clockR.offsetBy(dx: 0, dy: dy)) }
                 if new[i] == old[i] || p >= 1 { one(new[i], 0, 1) } else { one(old[i], -p * 11, 1 - p); one(new[i], (1 - p) * 11, p) }
                 x += w
             }
