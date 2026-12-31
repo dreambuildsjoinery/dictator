@@ -26,7 +26,8 @@ import AVFoundation
         let r = Reader("One. Two is a longer sentence that goes on.\n\nThree \"quoted.\" ... - ok", "Mac")
         same("pieces", [r.words.count, r.pieces.last!.b], [14, 14])
         // the sound we send must open again exactly as it was
-        var x = (0..<50001).map { Int16(9000 * sin(Double($0) * 0.05) + Double($0 % 97)) }; x[7] = 32767; x[8] = -32768
+        var x: [Int16] = []; for i in 0..<50001 { let wave: Double = 9000 * sin(Double(i) * 0.05); x.append(Int16(wave) + Int16(i % 97)) }
+        x[7] = 32767; x[8] = -32768
         let f = URL(fileURLWithPath: NSTemporaryDirectory() + "t.flac"); try! Flac.encode(x, 16000).write(to: f)
         let a = try! AVAudioFile(forReading: f, commonFormat: .pcmFormatInt16, interleaved: true), b = AVAudioPCMBuffer(pcmFormat: a.processingFormat, frameCapacity: 60000)!; try! a.read(into: b)
         same("flac", Array(UnsafeBufferPointer(start: b.int16ChannelData![0], count: Int(b.frameLength))), x)
