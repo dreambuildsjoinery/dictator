@@ -1,0 +1,81 @@
+#!/bin/bash
+# Uses the finished app in real Mac programs, with a stand-in for Google. For a test Mac only.
+cd "$(dirname "$0")"; export T=/tmp/dt; rm -rf $T; mkdir -p $T/set $T/shots; OUT=$(cd ../../out; pwd); APP=$OUT/Dictator.app; BAD=0
+swiftc -O -o $T/poke poke.swift 2>/dev/null; P=$T/poke; $P trust
+say -o $T/say.wav --data-format=LEI16@16000 "Hi Mark, the cabinets are ready for you now. Can you come by on Wednesday at three? That would be good for me, thank you."
+python3 practice.py $T >$T/practice.out 2>&1 & sleep 1
+export DICTATOR_TEST_FOLDER=$T/set DICTATOR_TEST_SECRET=test-only DICTATOR_TEST_API=http://127.0.0.1:8765 DICTATOR_TEST_LIVE=ws://127.0.0.1:8766 DICTATOR_TEST_SOUND=$T/say.wav DICTATOR_TEST_UPDATE=http://127.0.0.1:8765
+echo '{"mode":"own","autoUpdate":false}' > $T/set/settings.json
+shot() { screencapture -x -t jpg $T/shots/$1.jpg; }
+shows() { cat $T/set/shows.txt 2>/dev/null; }
+ok() { if [ "$2" = "$3" ]; then echo "ok      $1"; else BAD=$((BAD+1)); echo "FAILED  $1"; echo "   got    [$2]"; echo "   wanted [$3]"; shows | head -1; shot "failed-$1"; fi; }
+has() { case "$2" in *"$3"*) echo "ok      $1";; *) BAD=$((BAD+1)); echo "FAILED  $1"; echo "   got    [$2]"; echo "   wanted [$3] in it"; shot "failed-$1";; esac; }
+wait4() { for i in $(seq 1 ${2:-80}); do shows | head -1 | grep -q "$1" && return 0; sleep .1; done; echo "   waited for [$1], it shows: $(shows | head -1)"; return 1; }
+chip() { at=$(shows | grep "^$1=" | cut -d= -f2); [ -n "$at" ] && $P click ${at/,/ } || echo "   no button $1: $(shows | head -1)"; }
+text() { osascript -e 'tell application "TextEdit" to get text of front document' 2>&1; }
+put() { osascript -e "tell application \"TextEdit\" to set text of front document to \"$1\"" -e 'tell application "TextEdit" to activate' >/dev/null; sleep .4; $P key 125 cmd; sleep .2; }
+start() { "$APP/Contents/MacOS/Dictator" >$T/app.out 2>&1 & disown; sleep 2.5; }
+SAID="Hi Mark, the cabinets are ready for you now. Can you come by on Wednesday at 3 PM?"
+
+defaults write com.apple.TextEdit RichText -int 0; defaults write com.apple.TextEdit NSAutomaticSpellingCorrectionEnabled -bool false
+osascript -e 'tell application "TextEdit"' -e activate -e 'make new document' -e 'set bounds of front window to {200, 120, 900, 520}' -e 'end tell' 2>&1; sleep 1
+start; shows; shot 00start; $P move 500 300
+
+echo "--- talking"
+put ""; $P press; wait4 "^talking"; sleep 2.2; shot 01talking; has "types while you talk" "$(text)" "Hi mark"
+sleep 3.8; $P press; wait4 "^tones" 100; ok "all the words" "$(text)" "$SAID"; shot 02tones
+chip Professional; wait4 "^working" 20; shot 03working; wait4 "^tones"; sleep .3; has "changes the tone" "$(text)" "[clear] Mark, your cabinets"; shot 04professional
+chip "As I said it"; sleep 1.6; ok "back to my words" "$(text)" "$SAID"
+$P press; sleep 3; $P press; wait4 "^tones" 100; has "carries on after the first words" "$(text)" "$SAID Hi Mark"
+$P key 0; sleep .5; has "bar closes when you type" "$(shows|head -1)" "idle"
+
+echo "--- mending words Google changes"
+put "Before."; $P press; sleep 6; $P press; wait4 "^tones" 100; ok "adds a space first" "$(text)" "Before. $SAID"
+touch $T/proof; put ""; $P press; sleep 6; $P press; wait4 "^tones" 100; sleep 2.5; ok "last look fixes it" "$(text)" "Hi Mark, the cabinets are ready for you. Can you come by on Wednesday at 3 PM?"; rm $T/proof
+
+echo "--- hold, twice, no live words"
+put ""; $P press 2500; wait4 "^tones" 100; ok "hold to explain" "$(text)" "Hey Mark! Good news, your cabinets are all done."; $P key 53; sleep .4
+touch $T/livebad; put ""; $P press; sleep 3; shot 05nolive; $P press; wait4 "^tones" 120; ok "without live words" "$(text)" "$(printf 'Hi Mark, the cabinets are ready.\nCan you come by on Wednesday at 3 PM?')"; rm $T/livebad; $P key 53; sleep .4
+touch $T/badkey; put ""; $P press 1200; wait4 "^message" 60; has "bad key" "$(shows|head -1)" "did not accept your key"; shot 06badkey; rm $T/badkey; chip x; sleep .5
+
+echo "--- selected text"
+put "The kitchen is ready and Mark still owes 4,500."; printf 'keep me' | pbcopy
+$P key 0 cmd; sleep .3; $P press; wait4 "^tones" 40; has "offers reading" "$(shows|head -1)" "Read it/Read a summary/Suggest reply"; shot 07selected
+chip Friendly; wait4 "^working" 20; wait4 "^tones" 60; sleep .4; has "tone of selected text" "$(text)" "[warm] Mark"; ok "clipboard is put back" "$(pbpaste)" "keep me"
+$P key 53; sleep .4; put "The kitchen is ready for Mark, and the handles come tomorrow. He still owes 4,500."; $P key 0 cmd; sleep .3; $P press; wait4 "^tones" 40
+chip "Read it"; wait4 "^reading" 40; sleep 2.5; shot 08reading; shows | head -1; chip Pause; sleep .6; has "pause" "$(shows|head -1)" "Play"; chip Play; wait4 "^idle" 150; has "reads to the end" "$(shows|head -1)" "idle"
+$P key 0 cmd; sleep .3; $P press; wait4 "^tones" 40; chip "Read a summary"; wait4 "^reading" 60; sleep 4; shot 09summary; wait4 "Read again" 250; has "summary stays open" "$(shows|head -1)" "Read again/Copy"; shot 10ended; $P press; wait4 "^talking" 30; has "button takes over" "$(shows|head -1)" "talking"; chip x; sleep .8
+touch $T/novoice; $P key 0 cmd; sleep .3; $P press; wait4 "^tones" 40; chip "Read it"; sleep 3; has "falls back to the Mac voice" "$(shows|head -1)" "reading"; rm $T/novoice; chip x; sleep .5
+$P key 0 cmd; sleep .3; $P press; wait4 "^tones" 40; chip "Suggest reply"; wait4 "^placing" 60; shot 11reply; put ""; $P click 500 300; wait4 "^tones" 60; ok "reply goes where I click" "$(text)" "Yes, it is ready! Come by any time."; $P key 53; sleep .4
+
+echo "--- settings"
+chip x; pkill -x Dictator; sleep 1; rm $T/set/settings.json; start; sleep 1.5; shot 12settings; pkill -x Dictator; sleep 1
+
+echo "--- looking at the conversation"
+echo '{"mode":"own","autoUpdate":false,"lookAtConversation":true}' > $T/set/settings.json; start; put ""; $P twice; wait4 "^tones" 80; ok "suggests a reply" "$(text)" "Sure, Wednesday works for me!"; [ -f $T/got.jpeg ] && cp $T/got.jpeg $T/shots/13picture.jpg; $P key 53
+pkill -x Dictator; sleep 1
+
+if command -v "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" >/dev/null; then
+echo "--- a web page in Chrome"
+cat > $T/p.html <<'H'
+<title>box</title><body style="font:20px sans-serif"><textarea id=a autofocus style="width:600px;height:120px;font:20px sans-serif"></textarea><div id=b contenteditable style="width:600px;height:120px;border:1px solid;margin-top:20px"></div><p id=c>Can you send me the price for the kitchen?</p>
+<script>setInterval(()=>fetch('http://127.0.0.1:8767/',{method:'POST',mode:'no-cors',body:a.value+'|'+b.innerText}),150)</script>
+H
+python3 - <<'H' &
+import http.server,os
+class H(http.server.BaseHTTPRequestHandler):
+    def log_message(s,*a): pass
+    def do_POST(s):
+        b=s.rfile.read(int(s.headers['content-length'])); open('/tmp/dt/web','wb').write(b); s.send_response(204); s.end_headers()
+    def do_GET(s): s.send_response(200); s.send_header('content-type','text/html'); s.end_headers(); s.wfile.write(open('/tmp/dt/p.html','rb').read())
+http.server.ThreadingHTTPServer(('127.0.0.1',8767),H).serve_forever()
+H
+echo '{"mode":"own","autoUpdate":false}' > $T/set/settings.json; start
+"/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" --user-data-dir=$T/chrome --no-first-run --no-default-browser-check --window-position=150,80 --window-size=900,620 http://127.0.0.1:8767/ >/dev/null 2>&1 & disown; sleep 9; shot 14chrome
+$P click 400 250; sleep .5; $P press; sleep 6; $P press; wait4 "^tones" 100; ok "web box" "$(cat $T/web)" "$SAID|"; shot 15chrome
+chip Friendly; wait4 "^working" 20; wait4 "^tones" 60; sleep .6; has "web box tone" "$(cat $T/web)" "[warm] Mark"
+$P click 400 390; sleep .5; $P press; sleep 6; $P press; wait4 "^tones" 100; has "web page editor" "$(cat $T/web)" "|$SAID"; shot 16chrome; chip Friendly; wait4 "^working" 20; wait4 "^tones" 60; sleep .6; has "web page editor tone" "$(cat $T/web)" "|[warm] Mark"
+fi
+echo "--- errors the app wrote"; cat $T/set/errors.txt 2>/dev/null; tail -5 $T/app.out; echo "--- what Google was asked"; cut -c1-160 $T/log | tail -40
+pkill -x Dictator
+echo; [ $BAD = 0 ] && echo "ALL GOOD" || echo "$BAD FAILED"; exit $BAD
