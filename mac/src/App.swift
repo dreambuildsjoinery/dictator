@@ -165,7 +165,7 @@ final class Begin { var selected = "", place = Place(), at = Anchor(), mouse = C
         adding = state == .tones && session.map { !$0.composed && !$0.picked && $0.place.inFront } ?? false
         begin(.pending, over: false)
         holdTimer?.invalidate()
-        holdTimer = Timer.scheduledTimer(withTimeInterval: 0.35, repeats: false) { [weak self] _ in MainActor.assumeIsolated { guard let me = self, me.state == .pending else { return }; me.state = .explaining; me.showListening() } }
+        holdTimer = Timer.scheduledTimer(withTimeInterval: 0.35, repeats: false) { [weak self] _ in MainActor.assumeIsolated { guard let me = self, me.state == .pending, me.hooks.isDown else { return }; me.state = .explaining; me.showListening() } }
     }
 
     private func begin(_ s: State, over: Bool) {

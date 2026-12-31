@@ -50,6 +50,8 @@ final class Hooks: @unchecked Sendable {
     func grab(_ f: ((Hotkey?) -> Void)?) { gate.lock(); capture = f; lone = nil; gate.unlock() }
     var holding: Int? { gate.lock(); defer { gate.unlock() }; return pressed?.kind == .modifier ? pressed?.code : nil }
 
+    var isDown: Bool { gate.lock(); defer { gate.unlock() }; return pressed != nil }
+
     // Works once the Mac allows it. Returns false until then.
     @discardableResult func start() -> Bool {
         if running { return true }

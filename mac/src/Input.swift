@@ -137,7 +137,24 @@ enum Keys {
         return true
     }
 
-    static func squash(_ s: String) -> String { String(s.unicodeScalars.filter { !CharacterSet.whitespacesAndNewlines.contains($0) && $0 != "\u{200B}" && $0 != "\u{FEFF}" }.map(Character.init)) }
+    // Without spaces and capitals, and with plain quotes and dots, because Macs change those while you type.
+    static func squash(_ s: String) -> String {
+        var t = s.lowercased()
+        for (a, b) in [("\u{2018}", "'"), ("\u{2019}", "'"), ("\u{201C}", "\""), ("\u{201D}", "\""), ("\u{2026}", "..."), ("\u{2014}", "--")] { t = t.replacingOccurrences(of: a, with: b) }
+        return String(t.unicodeScalars.filter { !CharacterSet.whitespacesAndNewlines.contains($0) && $0 != "\u{200B}" && $0 != "\u{FEFF}" }.map(Character.init))
+    }
+
+    // Where the text starts that we typed, counted back from the end of what is in the box. The Mac may have
+    // corrected a word or two in between. Nil when it is something else.
+    static func tail(_ before: String, _ text: String) -> Int? {
+        if before.hasSuffix(text) { return before.utf16.count - text.utf16.count }
+        let want = text.words, n = want.count, all = before as NSString
+        if n == 0 || text.first!.isWhitespace || text.last!.isWhitespace != (before.last?.isWhitespace ?? true) { return nil }
+        let have = (try? NSRegularExpression(pattern: "\\S+"))?.matches(in: before, range: NSRange(location: 0, length: all.length)).suffix(n).map(\.range) ?? []
+        if have.count < n { return nil }
+        let right = zip(have, want).filter { squash(all.substring(with: $0.0)) == squash($0.1) }.count
+        return right == n || n >= 4 && right * 4 >= n * 3 ? have[0].location : nil
+    }
 
     private static func press(_ code: Int, _ n: Int, shift: Bool) async {
         var n = n
@@ -147,11 +164,12 @@ enum Keys {
     // Selects the text just before the cursor by asking the app directly. Quick, but not every app can.
     private static func reach(_ text: String, _ pid: pid_t) async -> Bool {
         guard let e = Focus.focused(pid), let r = Focus.range(e), r.length == 0 else { return false }
-        let n = text.utf16.count; if r.location < n { return false }
-        var to = CFRange(location: r.location - n, length: n)
-        guard let have = Focus.ask(e, kAXStringForRangeParameterizedAttribute, to) as? String, have == text,
-              let v = AXValueCreate(.cfRange, &to), AXUIElementSetAttributeValue(e, kAXSelectedTextRangeAttribute as CFString, v) == .success else { return false }
-        for _ in 0..<8 { await pause(20); if let g = Focus.range(e), g.location == to.location, g.length == n, Focus.string(e, kAXSelectedTextAttribute) == text { return true } }
+        let from = max(0, r.location - text.utf16.count - 60)
+        guard let before = Focus.ask(e, kAXStringForRangeParameterizedAttribute, CFRange(location: from, length: r.location - from)) as? String, before.utf16.count == r.location - from,
+              let at = tail(before, text) else { return false }
+        var to = CFRange(location: from + at, length: r.location - from - at); let have = (before as NSString).substring(from: at)
+        guard let v = AXValueCreate(.cfRange, &to), AXUIElementSetAttributeValue(e, kAXSelectedTextRangeAttribute as CFString, v) == .success else { return false }
+        for _ in 0..<8 { await pause(20); if let g = Focus.range(e), g.location == to.location, g.length == to.length, Focus.string(e, kAXSelectedTextAttribute) == have { return true } }
         var back = r; if let b = AXValueCreate(.cfRange, &back) { AXUIElementSetAttributeValue(e, kAXSelectedTextRangeAttribute as CFString, b) }
         return false
     }

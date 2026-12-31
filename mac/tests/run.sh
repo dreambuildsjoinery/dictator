@@ -22,7 +22,7 @@ touch $T/note.txt; open -a TextEdit $T/note.txt; sleep 4; $P window 200 120 700 
 start; shows; shot 00start; $P move 500 300
 
 echo "--- talking"
-put ""; $P press; wait4 "^talking"; sleep 2.2; shot 01talking; has "types while you talk" "$(text)" "Hi mark"
+put ""; $P press; wait4 "^talking"; sleep 2.4; shot 01talking; has "types while you talk" "$(text)" "Hi mark"
 sleep 3.8; $P press; wait4 "^tones" 100; ok "all the words" "$(text)" "$SAID"; shot 02tones
 chip Professional; wait4 "^working" 20; shot 03working; wait4 "^tones"; sleep .3; has "changes the tone" "$(text)" "[clear] Mark, your cabinets"; shot 04professional
 chip "As I said it"; sleep 1.6; ok "back to my words" "$(text)" "$SAID"
@@ -83,7 +83,7 @@ class H(http.server.BaseHTTPRequestHandler):
 http.server.ThreadingHTTPServer(('127.0.0.1',8767),H).serve_forever()
 H
 echo '{"mode":"own","autoUpdate":false}' > $T/set/settings.json; start
-"/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" --user-data-dir=$T/chrome --no-first-run --no-default-browser-check --window-position=150,80 --window-size=900,620 http://127.0.0.1:8767/ >/dev/null 2>&1 & disown; sleep 9; shot 14chrome
+"/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" --user-data-dir=$T/chrome --no-first-run --no-default-browser-check --window-position=150,80 --window-size=900,620 http://127.0.0.1:8767/ >/dev/null 2>&1 & disown; for i in $(seq 1 60); do [ -f $T/web ] && break; sleep 1; done; sleep 2; shot 14chrome
 $P click 400 250; sleep .5; $P press; sleep 6; $P press; wait4 "^tones" 100; ok "web box" "$(cat $T/web)" "$SAID|"; shot 15chrome
 chip Friendly; wait4 "^working" 20; wait4 "^tones" 60; sleep .6; has "web box tone" "$(cat $T/web)" "[warm] Mark"
 $P click 400 390; sleep .5; $P press; sleep 6; $P press; wait4 "^tones" 100; has "web page editor" "$(cat $T/web)" "|$SAID"; shot 16chrome; chip Friendly; wait4 "^working" 20; wait4 "^tones" 60; sleep .6; has "web page editor tone" "$(cat $T/web)" "|[warm] Mark"

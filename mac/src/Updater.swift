@@ -6,7 +6,7 @@ import CryptoKit
 enum Updater {
     private static let repo = "https://github.com/dreambuildsjoinery/dictator/releases"
     nonisolated(unsafe) private static var ready: URL?          // a downloaded and checked new version
-    nonisolated(unsafe) private static var readyVersion = ""
+    nonisolated(unsafe) private static var readyVersion = "", swapping = false
 
     static var current: String { Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0" }
     static var short: String { current.split(separator: ".").prefix(3).joined(separator: ".") }
@@ -60,7 +60,7 @@ enum Updater {
     // Runs after the app has closed its bar and let go of everything.
     @MainActor static func swap() async {
         guard let new = ready else { return }
-        ready = nil
+        ready = nil; swapping = true
         let f = FileManager.default, mine = me, old = mine.deletingLastPathComponent().appendingPathComponent("." + mine.lastPathComponent + ".old"); var moved = false
         do {
             try? f.removeItem(at: old); try? f.removeItem(at: signal)
@@ -72,7 +72,7 @@ enum Updater {
         } catch {
             Log.write("Update: \((error as? GeminiError)?.message ?? error.localizedDescription)")
             for a in NSRunningApplication.runningApplications(withBundleIdentifier: Settings.bundle) where a.processIdentifier != getpid() { a.forceTerminate() }
-            if moved { try? f.removeItem(at: mine); try? f.moveItem(at: old, to: mine) }
+            if moved && f.fileExists(atPath: old.path) { try? f.removeItem(at: mine); try? f.moveItem(at: old, to: mine) }
             Settings.data.skipVersion = readyVersion; try? Settings.save()
             open(mine, "--back")
         }
@@ -80,7 +80,7 @@ enum Updater {
     static func sayReady() { try? Data().write(to: signal) }
     static func cleanUp() {
         let old = me.deletingLastPathComponent().appendingPathComponent("." + me.lastPathComponent + ".old")
-        DispatchQueue.global().asyncAfter(deadline: .now() + 8) { try? FileManager.default.removeItem(at: old); if !waiting { try? FileManager.default.removeItem(at: folder) } }
+        DispatchQueue.global().asyncAfter(deadline: .now() + 8) { if swapping { return }; try? FileManager.default.removeItem(at: old); if !waiting { try? FileManager.default.removeItem(at: folder) } }
     }
 
     // From the Downloads folder a Mac runs an app from a hidden, locked place, where it cannot update itself.
