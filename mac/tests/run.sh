@@ -1,6 +1,6 @@
 #!/bin/bash
 # Uses the finished app in real Mac programs, with a stand-in for Google. For a test Mac only.
-cd "$(dirname "$0")"; export T=/tmp/dt; rm -rf $T; mkdir -p $T/set $T/shots; OUT=$(cd ../../out; pwd); APP=$OUT/Dictator.app; BAD=0
+cd "$(dirname "$0")"; ( sleep ${LIMIT:-900}; echo "TOOK TOO LONG"; pkill -x Dictator; pkill -f practice.py; kill $$ ) & export T=/tmp/dt; rm -rf $T; mkdir -p $T/set $T/shots; OUT=$(cd ../../out; pwd); APP=$OUT/Dictator.app; BAD=0
 swiftc -O -o $T/poke poke.swift 2>/dev/null; P=$T/poke; $P trust
 say -o $T/say.wav --data-format=LEI16@16000 "Hi Mark, the cabinets are ready for you now. Can you come by on Wednesday at three? That would be good for me, thank you."
 python3 practice.py $T >$T/practice.out 2>&1 & sleep 1
@@ -12,13 +12,13 @@ ok() { if [ "$2" = "$3" ]; then echo "ok      $1"; else BAD=$((BAD+1)); echo "FA
 has() { case "$2" in *"$3"*) echo "ok      $1";; *) BAD=$((BAD+1)); echo "FAILED  $1"; echo "   got    [$2]"; echo "   wanted [$3] in it"; shot "failed-$1";; esac; }
 wait4() { for i in $(seq 1 ${2:-80}); do shows | head -1 | grep -q "$1" && return 0; sleep .1; done; echo "   waited for [$1], it shows: $(shows | head -1)"; return 1; }
 chip() { at=$(shows | grep "^$1=" | cut -d= -f2); [ -n "$at" ] && $P click ${at/,/ } || echo "   no button $1: $(shows | head -1)"; }
-text() { osascript -e 'tell application "TextEdit" to get text of front document' 2>&1; }
-put() { osascript -e "tell application \"TextEdit\" to set text of front document to \"$1\"" -e 'tell application "TextEdit" to activate' >/dev/null; sleep .4; $P key 125 cmd; sleep .2; }
+text() { $P read; }
+put() { open -a TextEdit; sleep .4; $P write "$1"; sleep .2; $P key 125 cmd; sleep .2; }
 start() { "$APP/Contents/MacOS/Dictator" >$T/app.out 2>&1 & disown; sleep 2.5; }
 SAID="Hi Mark, the cabinets are ready for you now. Can you come by on Wednesday at 3 PM?"
 
 defaults write com.apple.TextEdit RichText -int 0; defaults write com.apple.TextEdit NSAutomaticSpellingCorrectionEnabled -bool false
-osascript -e 'tell application "TextEdit"' -e activate -e 'make new document' -e 'set bounds of front window to {200, 120, 900, 520}' -e 'end tell' 2>&1; sleep 1
+touch $T/note.txt; open -a TextEdit $T/note.txt; sleep 4; $P window 200 120 700 400; sleep 1
 start; shows; shot 00start; $P move 500 300
 
 echo "--- talking"
@@ -78,4 +78,6 @@ $P click 400 390; sleep .5; $P press; sleep 6; $P press; wait4 "^tones" 100; has
 fi
 echo "--- errors the app wrote"; cat $T/set/errors.txt 2>/dev/null; tail -5 $T/app.out; echo "--- what Google was asked"; cut -c1-160 $T/log | tail -40
 pkill -x Dictator
-echo; [ $BAD = 0 ] && echo "ALL GOOD" || echo "$BAD FAILED"; exit $BAD
+echo "--- pictures"
+for f in $T/shots/*.jpg; do sips -Z 900 -s formatOptions 45 "$f" --out $T/small.jpg >/dev/null 2>&1; echo "PIC $(basename "$f" .jpg | tr ' ' _) $(base64 -i $T/small.jpg | tr -d '\n')"; done
+echo; [ $BAD = 0 ] && echo "ALL GOOD" || echo "$BAD FAILED"; kill %1 2>/dev/null; exit $BAD
