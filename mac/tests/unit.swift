@@ -22,6 +22,9 @@ import CryptoKit
         same("newer", [Updater.newer("1.5.10", "1.5.9"), Updater.newer("1.5.9", "1.5.9"), Updater.newer("1.4.99", "1.5.0")], [true, false, false])
         let r1 = await MainActor.run { Input.tail("Before. Hi mark, can you come by on Tuesday no wait", "can you come by on tuesday no wait") }, r2 = await MainActor.run { Input.tail("My own words that must stay here", "can you come by on tuesday no wait") }
         let r3 = await MainActor.run { Input.tail("the cabinets are ready for you", "the cabinets are reddy for you") }, r4 = await MainActor.run { Input.tail("the red door", "the blue door") }, r5 = await MainActor.run { Input.tail("don\u{2019}t go", "don't go") }
+        let w = "the cabinets are ready. Can you come by on tuesday no wai"
+        let r6 = await MainActor.run { Input.tail("Before. The cabinets are ready. Can you come by on Tuesday no way", "tuesday no wai", w) }, r7 = await MainActor.run { Input.tail("I will not see him on Tuesday no way", "tuesday no wai", w) }
+        same("auto-correct 2", [r6, r7], [51, nil])
         same("auto-correct", [r1, r2, r3, r4, r5], [17, nil, 0, nil, 0])
         var snd = [Int16](repeating: 0, count: 72000)
         for i in snd.indices where i < 24000 || i > 36000 { snd[i] = Int16(8000 * sin(Double(i) * 0.06)) }

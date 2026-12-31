@@ -146,15 +146,17 @@ enum Keys {
 
     // Where the text starts that we typed, counted back from the end of what is in the box. The Mac may have
     // corrected a word or two in between. Nil when it is something else.
-    static func tail(_ before: String, _ text: String) -> Int? {
+    static func tail(_ before: String, _ text: String, _ whole: String? = nil) -> Int? {
         if before.hasSuffix(text) { return before.utf16.count - text.utf16.count }
-        let want = text.words, n = want.count, all = before as NSString
+        // more of what we typed is better proof that this is the place
+        let n = text.words.count, want = Array((whole ?? text).words.suffix(max(n, 14))), all = before as NSString
         if n == 0 || text.first!.isWhitespace || text.last!.isWhitespace != (before.last?.isWhitespace ?? true) { return nil }
-        let have = (try? NSRegularExpression(pattern: "\\S+"))?.matches(in: before, range: NSRange(location: 0, length: all.length)).suffix(n).map(\.range) ?? []
-        if have.count < n { return nil }
-        let right = zip(have, want).filter { squash(all.substring(with: $0.0)) == squash($0.1) }.count
-        return right == n || n >= 4 && right * 4 >= n * 3 ? have[0].location : nil
+        let have = Array((try? NSRegularExpression(pattern: "\\S+"))?.matches(in: before, range: NSRange(location: 0, length: all.length)).suffix(want.count).map(\.range) ?? [])
+        if have.count < want.count { return nil }
+        let right = zip(have, want).filter { alike(squash(all.substring(with: $0.0)), squash($0.1)) }.count
+        return right == want.count || want.count >= 4 && right * 4 >= want.count * 3 ? have[have.count - n].location : nil
     }
+    private static func alike(_ a: String, _ b: String) -> Bool { a == b || a.count > 2 && b.count > 2 && a.commonPrefix(with: b).count * 2 >= max(a.count, b.count) }
 
     private static func press(_ code: Int, _ n: Int, shift: Bool) async {
         var n = n
@@ -162,15 +164,17 @@ enum Keys {
     }
 
     // Selects the text just before the cursor by asking the app directly. Quick, but not every app can.
-    private static func reach(_ text: String, _ pid: pid_t) async -> Bool {
+    private static func reach(_ text: String, _ whole: String, _ pid: pid_t) async -> Bool {
         guard let e = Focus.focused(pid), let r = Focus.range(e), r.length == 0 else { return false }
-        let from = max(0, r.location - text.utf16.count - 60)
+        let from = max(0, r.location - whole.utf16.count - 60), size = Focus.get(e, kAXNumberOfCharactersAttribute) as? Int
         guard let before = Focus.ask(e, kAXStringForRangeParameterizedAttribute, CFRange(location: from, length: r.location - from)) as? String, before.utf16.count == r.location - from,
-              let at = tail(before, text) else { return false }
+              let at = tail(before, text, whole) else { return false }
         var to = CFRange(location: from + at, length: r.location - from - at); let have = (before as NSString).substring(from: at)
         guard let v = AXValueCreate(.cfRange, &to), AXUIElementSetAttributeValue(e, kAXSelectedTextRangeAttribute as CFString, v) == .success else { return false }
         for _ in 0..<8 { await pause(20); if let g = Focus.range(e), g.location == to.location, g.length == to.length, Focus.string(e, kAXSelectedTextAttribute) == have { return true } }
-        var back = r; if let b = AXValueCreate(.cfRange, &back) { AXUIElementSetAttributeValue(e, kAXSelectedTextRangeAttribute as CFString, b) }
+        // The Mac may just have corrected the last word, so count the cursor's place from the end.
+        var back = r; if let was = size, let now = Focus.get(e, kAXNumberOfCharactersAttribute) as? Int { back.location = max(0, r.location + now - was) }
+        if let b = AXValueCreate(.cfRange, &back) { AXUIElementSetAttributeValue(e, kAXSelectedTextRangeAttribute as CFString, b) }
         return false
     }
 
@@ -194,7 +198,9 @@ enum Keys {
         await modifiersUp()
         let keep = backup(); defer { restore(keep) }
         if p.isTerminal { await press(BACK, a.count, shift: false) }
-        else if !(await reach(old, p.pid)) {
+        else if await reach(old, oldText, p.pid) { step("reached") }
+        else if await reach(old, oldText, p.pid) { step("reached after a correction") }
+        else {
             // Programs count emoji and line breaks differently, so look at what
             // got selected and stretch or shrink it until it matches.
             let want = squash(old); var ok = false, net = a.count
