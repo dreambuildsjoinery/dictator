@@ -29,8 +29,9 @@ import AVFoundation
         var x: [Int16] = []; for i in 0..<50001 { let wave: Double = 9000 * sin(Double(i) * 0.05); x.append(Int16(wave) + Int16(i % 97)) }
         x[7] = 32767; x[8] = -32768
         let f = URL(fileURLWithPath: NSTemporaryDirectory() + "t.flac"); try! Flac.encode(x, 16000).write(to: f)
-        let a = try! AVAudioFile(forReading: f, commonFormat: .pcmFormatInt16, interleaved: true), b = AVAudioPCMBuffer(pcmFormat: a.processingFormat, frameCapacity: 60000)!; try! a.read(into: b)
-        same("flac", Array(UnsafeBufferPointer(start: b.int16ChannelData![0], count: Int(b.frameLength))), x)
+        let w = NSTemporaryDirectory() + "t.wav", p = Process(); p.executableURL = URL(fileURLWithPath: "/usr/bin/afconvert"); p.arguments = ["-f", "WAVE", "-d", "LEI16@16000", f.path, w]; try! p.run(); p.waitUntilExit()
+        let raw = (try? Data(contentsOf: URL(fileURLWithPath: w))) ?? Data(), back = Data(raw.suffix(x.count * 2)).withUnsafeBytes { Array($0.bindMemory(to: Int16.self)) }
+        if back != x { bad += 1; print("FAILED flac: \(raw.count) bytes back, first difference \(zip(back, x).enumerated().first { $0.1.0 != $0.1.1 }?.0 ?? -1)") }
         same("wav", Reader.sound(Beep.wav(Array(x.prefix(900)), 24000)), Array(x.prefix(900)))
         let v = await MacVoice().say("The kitchen is ready."); print("Mac voice:", v?.count ?? 0, "samples"); if (v?.count ?? 0) < 12000 { bad += 1; print("FAILED Mac voice") }
         print(bad == 0 ? "All tests passed" : "\(bad) failed"); exit(Int32(bad))

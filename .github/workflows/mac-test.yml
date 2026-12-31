@@ -16,6 +16,7 @@ jobs:
         run: |
           swiftc -swift-version 5 -parse-as-library -o out/unit $(ls mac/src/*.swift | grep -v main.swift) mac/tests/unit.swift && out/unit
       - name: Let the app and the tests use this Mac
+        if: ${{ !cancelled() }}
         run: |
           for s in Accessibility PostEvent ListenEvent ScreenCapture Microphone; do for c in com.dreambuildsjoinery.dictator:0 /tmp/dt/poke:1 /bin/bash:1; do
             for db in "/Library/Application Support/com.apple.TCC/TCC.db" "$HOME/Library/Application Support/com.apple.TCC/TCC.db"; do
@@ -23,6 +24,7 @@ jobs:
             done; done; done
           pip3 install --break-system-packages -q websockets
       - name: Use it in real programs
+        if: ${{ !cancelled() }}
         run: bash mac/tests/run.sh
       - uses: actions/upload-artifact@v4
         if: always()
