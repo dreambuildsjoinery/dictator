@@ -1,6 +1,6 @@
 #!/bin/bash
 # Uses the finished app in real Mac programs, with a stand-in for Google. For a test Mac only.
-cd "$(dirname "$0")"; ( sleep ${LIMIT:-900}; echo "TOOK TOO LONG"; pkill -x Dictator; pkill -f practice.py; kill $$ ) & export T=/tmp/dt; rm -rf $T; mkdir -p $T/set $T/shots; OUT=$(cd ../../out; pwd); APP=$OUT/Dictator.app; BAD=0
+cd "$(dirname "$0")"; ( sleep ${LIMIT:-1200}; echo "TOOK TOO LONG"; pkill -x Dictator; pkill -f practice.py; kill $$ ) & export T=/tmp/dt; rm -rf $T; mkdir -p $T/set $T/shots; OUT=$(cd ../../out; pwd); APP=$OUT/Dictator.app; BAD=0
 swiftc -O -o $T/poke poke.swift 2>/dev/null; P=$T/poke; $P trust
 say -o $T/say.wav --data-format=LEI16@16000 "Hi Mark, the cabinets are ready for you now. Can you come by on Wednesday at three? That would be good for me, thank you."
 python3 practice.py $T >$T/practice.out 2>&1 & sleep 1
@@ -13,7 +13,7 @@ has() { case "$2" in *"$3"*) echo "ok      $1";; *) BAD=$((BAD+1)); echo "FAILED
 wait4() { for i in $(seq 1 ${2:-80}); do shows | head -1 | grep -q "$1" && return 0; sleep .1; done; echo "   waited for [$1], it shows: $(shows | head -1)"; return 1; }
 chip() { at=$(shows | grep "^$1=" | cut -d= -f2); [ -n "$at" ] && $P click ${at/,/ } || echo "   no button $1: $(shows | head -1)"; }
 text() { $P read; }
-put() { open -a TextEdit; sleep .4; $P write "$1"; sleep .2; $P key 125 cmd; sleep .2; }
+put() { open -a TextEdit; sleep .4; [ "$(shows | cut -c1-4 | head -1)" = idle ] || { $P key 53; sleep .5; }; $P write "$1"; sleep .2; $P key 125 cmd; sleep .2; }
 start() { "$APP/Contents/MacOS/Dictator" >$T/app.out 2>&1 & disown; sleep 2.5; }
 SAID="Hi Mark, the cabinets are ready for you now. Can you come by on Wednesday at 3 PM?"
 
@@ -32,6 +32,7 @@ $P key 0; sleep .5; has "bar closes when you type" "$(shows|head -1)" "idle"
 echo "--- mending words Google changes"
 put "Before."; $P press; sleep 6; $P press; wait4 "^tones" 100; ok "adds a space first" "$(text)" "Before. $SAID"
 touch $T/proof; put ""; $P press; sleep 6; $P press; wait4 "^tones" 100; sleep 2.5; ok "last look fixes it" "$(text)" "Hi Mark, the cabinets are ready for you. Can you come by on Wednesday at 3 PM?"; rm $T/proof
+put ""; $P press; sleep 6; $P press; wait4 "^tones" 100; $P write "My own words that must stay."; chip Friendly; wait4 "^message" 60; ok "never touches other text" "$(text)" "My own words that must stay."; has "says so" "$(shows|head -1)" "left it alone"; chip x; sleep .5
 
 echo "--- hold, twice, no live words"
 put ""; $P press 2500; wait4 "^tones" 100; ok "hold to explain" "$(text)" "Hey Mark! Good news, your cabinets are all done."; $P key 53; sleep .4
@@ -44,9 +45,9 @@ $P key 0 cmd; sleep .3; $P press; wait4 "^tones" 40; has "offers reading" "$(sho
 chip Friendly; wait4 "^working" 20; wait4 "^tones" 60; sleep .4; has "tone of selected text" "$(text)" "[warm] Mark"; ok "clipboard is put back" "$(pbpaste)" "keep me"
 $P key 53; sleep .4; put "The kitchen is ready for Mark, and the handles come tomorrow. He still owes 4,500."; $P key 0 cmd; sleep .3; $P press; wait4 "^tones" 40
 chip "Read it"; wait4 "^reading" 40; sleep 2.5; shot 08reading; shows | head -1; chip Pause; sleep .6; has "pause" "$(shows|head -1)" "Play"; chip Play; wait4 "^idle" 150; has "reads to the end" "$(shows|head -1)" "idle"
-$P key 0 cmd; sleep .3; $P press; wait4 "^tones" 40; chip "Read a summary"; wait4 "^reading" 60; sleep 4; shot 09summary; wait4 "Read again" 250; has "summary stays open" "$(shows|head -1)" "Read again/Copy"; shot 10ended; $P press; wait4 "^talking" 30; has "button takes over" "$(shows|head -1)" "talking"; chip x; sleep .8
+$P key 0 cmd; sleep .3; $P press; wait4 "^tones" 40; chip "Read a summary"; wait4 "^reading" 60; sleep 4; shot 09summary; wait4 "Read again" 250; has "summary stays open" "$(shows|head -1)" "Read again/Copy"; shot 10ended; $P click 600 480; sleep .3; $P press; wait4 "^talking" 30; has "button takes over" "$(shows|head -1)" "talking"; chip x; sleep .8
 touch $T/novoice; $P key 0 cmd; sleep .3; $P press; wait4 "^tones" 40; chip "Read it"; sleep 3; has "falls back to the Mac voice" "$(shows|head -1)" "reading"; rm $T/novoice; chip x; sleep .5
-$P key 0 cmd; sleep .3; $P press; wait4 "^tones" 40; chip "Suggest reply"; wait4 "^placing" 60; shot 11reply; put ""; $P click 500 300; wait4 "^tones" 60; ok "reply goes where I click" "$(text)" "Yes, it is ready! Come by any time."; $P key 53; sleep .4
+$P key 0 cmd; sleep .3; $P press; wait4 "^tones" 40; chip "Suggest reply"; wait4 "^placing" 60; sleep .5; shot 11reply; $P write ""; $P click 500 300; wait4 "^tones" 60; ok "reply goes where I click" "$(text)" "Yes, it is ready! Come by any time."; $P key 53; sleep .4
 
 echo "--- settings"
 chip x; pkill -x Dictator; sleep 1; rm $T/set/settings.json; start; sleep 1.5; shot 12settings; pkill -x Dictator; sleep 1
@@ -54,6 +55,17 @@ chip x; pkill -x Dictator; sleep 1; rm $T/set/settings.json; start; sleep 1.5; s
 echo "--- looking at the conversation"
 echo '{"mode":"own","autoUpdate":false,"lookAtConversation":true}' > $T/set/settings.json; start; put ""; $P twice; wait4 "^tones" 80; ok "suggests a reply" "$(text)" "Sure, Wednesday works for me!"; [ -f $T/got.jpeg ] && cp $T/got.jpeg $T/shots/13picture.jpg; $P key 53
 pkill -x Dictator; sleep 1
+
+echo "--- updating itself"
+V=1.5.0.7; rm -rf $T/app $T/new $T/update; mkdir -p $T/app $T/new $T/update; cp -R "$APP" $T/app/; cp -R "$APP" $T/new/
+plutil -replace CFBundleShortVersionString -string $V $T/new/Dictator.app/Contents/Info.plist; codesign --force --options runtime --entitlements ../Dictator.entitlements --sign - $T/new/Dictator.app 2>/dev/null
+pack() { rm -f $T/update/*.zip; ditto -c -k --keepParent $T/new/Dictator.app $T/update/Dictator-Mac.zip; printf '{"version":"%s","sha256":"%s"}' $V ${1:-$(shasum -a 256 $T/update/Dictator-Mac.zip | cut -d' ' -f1)} > $T/update/version-mac.json; }
+now() { plutil -extract CFBundleShortVersionString raw $T/app/Dictator.app/Contents/Info.plist; }
+up() { echo '{"mode":"own","autoUpdate":true}' > $T/set/settings.json; "$T/app/Dictator.app/Contents/MacOS/Dictator" >$T/app.out 2>&1 & disown; }
+pack 00; up; sleep 32; ok "refuses a damaged download" "$(now)" 1.5.0.0; pkill -x Dictator; sleep 1
+pack; up; for i in $(seq 1 50); do [ "$(now)" = $V ] && break; sleep 1; done; sleep 12; ok "updates itself" "$(now)" $V; ok "one copy is running" "$(pgrep -x Dictator | wc -l | tr -d ' ')" 1; ps -axo command | grep "[D]ictator --updated"; pkill -x Dictator; sleep 1
+V=1.5.0.9; plutil -replace CFBundleShortVersionString -string $V $T/new/Dictator.app/Contents/Info.plist; printf '#!/bin/bash\nexit 1\n' > $T/new/Dictator.app/Contents/MacOS/Dictator; codesign --force --sign - $T/new/Dictator.app 2>/dev/null; pack
+up; sleep 75; ok "comes back when the new one will not start" "$(now)" 1.5.0.7; ok "and is running" "$(pgrep -x Dictator | wc -l | tr -d ' ')" 1; has "and skips that one" "$(cat $T/set/settings.json)" '"skipVersion":"1.5.0.9"'; pkill -x Dictator; sleep 1
 
 if command -v "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" >/dev/null; then
 echo "--- a web page in Chrome"
@@ -76,7 +88,7 @@ $P click 400 250; sleep .5; $P press; sleep 6; $P press; wait4 "^tones" 100; ok 
 chip Friendly; wait4 "^working" 20; wait4 "^tones" 60; sleep .6; has "web box tone" "$(cat $T/web)" "[warm] Mark"
 $P click 400 390; sleep .5; $P press; sleep 6; $P press; wait4 "^tones" 100; has "web page editor" "$(cat $T/web)" "|$SAID"; shot 16chrome; chip Friendly; wait4 "^working" 20; wait4 "^tones" 60; sleep .6; has "web page editor tone" "$(cat $T/web)" "|[warm] Mark"
 fi
-echo "--- errors the app wrote"; cat $T/set/errors.txt 2>/dev/null; tail -5 $T/app.out; echo "--- what Google was asked"; cut -c1-160 $T/log | tail -40
+echo "--- errors the app wrote"; cat $T/set/errors.txt 2>/dev/null | cut -c21- | cut -c1-420; tail -5 $T/app.out; echo "--- what Google was asked"; cut -c1-160 $T/log | tail -40
 pkill -x Dictator
 echo "--- pictures"
 for f in $T/shots/*.jpg; do sips -Z 900 -s formatOptions 45 "$f" --out $T/small.jpg >/dev/null 2>&1; echo "PIC $(basename "$f" .jpg | tr ' ' _) $(base64 -i $T/small.jpg | tr -d '\n')"; done

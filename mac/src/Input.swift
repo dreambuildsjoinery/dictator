@@ -156,6 +156,9 @@ enum Keys {
         return false
     }
 
+    // Only on a test Mac, with made-up text.
+    private static func step(_ s: String) { if Settings.test("DICTATOR_TEST_FOLDER") != nil { Log.write("step " + s) } }
+
     // Swaps the text we typed before for a new version. It first selects the old text and
     // checks that it really is that text, so nothing else can be overwritten.
     static func replace(_ p: Place, _ oldText: String, _ newText: String) async throws -> Bool {
@@ -167,6 +170,7 @@ enum Keys {
         if cut >= b.count { cut = 0 }
         a.removeFirst(cut); b.removeFirst(cut)
         let old = String(a), new = String(b)
+        step("replace [\(oldText)] by [\(newText)] cut \(cut)")
         if old.trimmed.isEmpty { return try await insert(p, new) }
         if !(await bringBack(p)) { return false }
         await modifiersUp()
@@ -179,6 +183,7 @@ enum Keys {
             await press(LEFT, net, shift: true)
             for _ in 0..<5 {
                 let raw = await selection(want, min(8000, a.count * 6)), got = squash(raw)
+                step("selected [\(raw)]")
                 if got == want {
                     let lead = raw.prefix { $0.isWhitespace }.count - old.prefix { $0.isWhitespace }.count
                     if lead > 0 { await press(RIGHT, lead, shift: true) }       // keep the space before it
