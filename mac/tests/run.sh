@@ -22,7 +22,7 @@ touch $T/note.txt; open -a TextEdit $T/note.txt; sleep 4; $P window 200 120 700 
 start; shows; shot 00start; $P move 500 300
 
 echo "--- talking"
-put ""; $P press; wait4 "^talking"; sleep 2.4; shot 01talking; has "types while you talk" "$(text)" "Hi mark"
+put ""; $P press; wait4 "^talking"; sleep 2.4; shot 01talking; has "types while you talk" "$(text | tr M m)" "Hi mark"
 sleep 3.8; $P press; wait4 "^tones" 100; ok "all the words" "$(text)" "$SAID"; shot 02tones
 chip Professional; wait4 "^working" 20; shot 03working; wait4 "^tones"; sleep .3; has "changes the tone" "$(text)" "[clear] Mark, your cabinets"; shot 04professional
 chip "As I said it"; sleep 1.6; ok "back to my words" "$(text)" "$SAID"
@@ -67,6 +67,37 @@ pack; up; for i in $(seq 1 50); do [ "$(now)" = $V ] && break; sleep 1; done; sl
 V=1.5.0.9; plutil -replace CFBundleShortVersionString -string $V $T/new/Dictator.app/Contents/Info.plist; printf '#!/bin/bash\nexit 1\n' > $T/new/Dictator.app/Contents/MacOS/Dictator; codesign --force --sign - $T/new/Dictator.app 2>/dev/null; pack
 up; sleep 75; ok "comes back when the new one will not start" "$(now)" 1.5.0.7; ok "and is running" "$(pgrep -x Dictator | wc -l | tr -d ' ')" 1; has "and skips that one" "$(cat $T/set/settings.json)" '"skipVersion":"1.5.0.9"'; pkill -x Dictator; sleep 1
 
+echo "--- does the Mac still trust it after an update"
+cat > $T/c.cnf <<'C'
+[req]
+distinguished_name=d
+x509_extensions=e
+prompt=no
+[d]
+CN=Dictator test
+[e]
+keyUsage=critical,digitalSignature
+extendedKeyUsage=critical,codeSigning
+basicConstraints=critical,CA:false
+C
+/usr/bin/openssl req -x509 -newkey rsa:2048 -nodes -days 3650 -config $T/c.cnf -keyout $T/k.pem -out $T/c.pem 2>/dev/null; /usr/bin/openssl pkcs12 -export -inkey $T/k.pem -in $T/c.pem -out $T/c.p12 -passout pass:test
+K=$T/t.keychain-db; security create-keychain -p test $K; security unlock-keychain -p test $K; security import $T/c.p12 -k $K -P test -T /usr/bin/codesign >/dev/null; security set-key-partition-list -S apple-tool:,apple: -s -k test $K >/dev/null; security list-keychains -d user -s $K $(security list-keychains -d user | tr -d '"')
+SHA=$(/usr/bin/openssl x509 -in $T/c.pem -noout -fingerprint -sha1 | cut -d= -f2 | tr -d :)
+DB="/Library/Application Support/com.apple.TCC/TCC.db"
+trust() { # name, how to seal, wanted
+  pkill -x Dictator; sleep 1; rm -rf $T/tr; mkdir $T/tr; cp -R "$APP" $T/tr/; S=$T/tr/Dictator.app
+  codesign --force --options runtime --entitlements ../Dictator.entitlements --keychain $K --sign "$2" $S || echo "seal failed"
+  R=$(codesign -d -r- $S 2>/dev/null | sed -n 's/^.*designated => //p'); echo "   seal: $R" | cut -c1-160; echo "$R" | csreq -r- -b $T/req
+  sudo sqlite3 "$DB" "DELETE FROM access WHERE client='com.dreambuildsjoinery.dictator'; INSERT INTO access (service,client,client_type,auth_value,auth_reason,auth_version,csreq,indirect_object_identifier) VALUES('kTCCServiceAccessibility','com.dreambuildsjoinery.dictator',0,2,4,1,X'$(xxd -p $T/req | tr -d '\n')','UNUSED');"
+  run1() { rm -f $T/set/shows.txt; open -n --env DICTATOR_TEST_FOLDER=$T/set --env DICTATOR_TEST_SECRET=test-only $S; sleep 5; shows | grep trusted; pkill -x Dictator; sleep 1; }
+  ok "$1: first version" "$(run1)" trusted=true
+  plutil -replace CFBundleShortVersionString -string 1.5.0.8 $S/Contents/Info.plist; echo x > $S/Contents/Resources/new; codesign --force --options runtime --entitlements ../Dictator.entitlements --keychain $K --sign "$2" $S
+  ok "$1: after an update" "$(run1)" "trusted=$3"
+}
+echo '{"mode":"own","autoUpdate":false}' > $T/set/settings.json
+trust "own free seal" $SHA true; trust "no seal" - false
+for s in Accessibility ScreenCapture Microphone; do sudo sqlite3 "$DB" "INSERT OR REPLACE INTO access (service,client,client_type,auth_value,auth_reason,auth_version,indirect_object_identifier) VALUES('kTCCService$s','com.dreambuildsjoinery.dictator',0,2,4,1,'UNUSED');"; done
+
 if command -v "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" >/dev/null; then
 echo "--- a web page in Chrome"
 cat > $T/p.html <<'H'
@@ -83,13 +114,13 @@ class H(http.server.BaseHTTPRequestHandler):
 http.server.ThreadingHTTPServer(('127.0.0.1',8767),H).serve_forever()
 H
 echo '{"mode":"own","autoUpdate":false}' > $T/set/settings.json; start
-"/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" --user-data-dir=$T/chrome --no-first-run --no-default-browser-check --window-position=150,80 --window-size=900,620 http://127.0.0.1:8767/ >/dev/null 2>&1 & disown; for i in $(seq 1 60); do [ -f $T/web ] && break; sleep 1; done; sleep 2; shot 14chrome
+"/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" --user-data-dir=$T/chrome --no-first-run --no-default-browser-check --window-position=150,80 --window-size=900,620 http://127.0.0.1:8767/ >/dev/null 2>&1 & disown; for i in $(seq 1 60); do [ -f $T/web ] && break; sleep 1; done; sleep 2; $P click 456 340; sleep 1; shot 14chrome
 $P click 400 250; sleep .5; $P press; sleep 6; $P press; wait4 "^tones" 100; ok "web box" "$(cat $T/web)" "$SAID|"; shot 15chrome
 chip Friendly; wait4 "^working" 20; wait4 "^tones" 60; sleep .6; has "web box tone" "$(cat $T/web)" "[warm] Mark"
 $P click 400 390; sleep .5; $P press; sleep 6; $P press; wait4 "^tones" 100; has "web page editor" "$(cat $T/web)" "|$SAID"; shot 16chrome; chip Friendly; wait4 "^working" 20; wait4 "^tones" 60; sleep .6; has "web page editor tone" "$(cat $T/web)" "|[warm] Mark"
 fi
 echo "--- errors the app wrote"; cat $T/set/errors.txt 2>/dev/null | cut -c21- | cut -c1-420; tail -5 $T/app.out; echo "--- what Google was asked"; cut -c1-160 $T/log | tail -40
 pkill -x Dictator
-echo "--- pictures"
+echo "--- the app"; base64 -i $OUT/Dictator-Mac.zip | fold -w 8000 | sed "s/^/ZIP /"; echo "--- pictures"
 for f in $T/shots/*.jpg; do sips -Z 900 -s formatOptions 45 "$f" --out $T/small.jpg >/dev/null 2>&1; echo "PIC $(basename "$f" .jpg | tr ' ' _) $(base64 -i $T/small.jpg | tr -d '\n')"; done
 echo; [ $BAD = 0 ] && echo "ALL GOOD" || echo "$BAD FAILED"; kill %1 2>/dev/null; exit $BAD

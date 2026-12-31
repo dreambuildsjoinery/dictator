@@ -20,8 +20,8 @@ import CryptoKit
         same("option", Hotkey.parse("M61")?.display, "Right Option")
         same("easy", [Hotkey.parse("K0")!.tooEasy, Hotkey.parse("K101")!.tooEasy, Hotkey.parse("C+K0")!.tooEasy], [true, false, false])
         same("newer", [Updater.newer("1.5.10", "1.5.9"), Updater.newer("1.5.9", "1.5.9"), Updater.newer("1.4.99", "1.5.0")], [true, false, false])
-        let r1 = await Input.tail("Before. Hi mark, can you come by on Tuesday no wait", "can you come by on tuesday no wait"), r2 = await Input.tail("My own words that must stay here", "can you come by on tuesday no wait")
-        let r3 = await Input.tail("the cabinets are ready for you", "the cabinets are reddy for you"), r4 = await Input.tail("the red door", "the blue door"), r5 = await Input.tail("don\u{2019}t go", "don't go")
+        let r1 = await MainActor.run { Input.tail("Before. Hi mark, can you come by on Tuesday no wait", "can you come by on tuesday no wait") }, r2 = await MainActor.run { Input.tail("My own words that must stay here", "can you come by on tuesday no wait") }
+        let r3 = await MainActor.run { Input.tail("the cabinets are ready for you", "the cabinets are reddy for you") }, r4 = await MainActor.run { Input.tail("the red door", "the blue door") }, r5 = await MainActor.run { Input.tail("don\u{2019}t go", "don't go") }
         same("auto-correct", [r1, r2, r3, r4, r5], [17, nil, 0, nil, 0])
         var snd = [Int16](repeating: 0, count: 72000)
         for i in snd.indices where i < 24000 || i > 36000 { snd[i] = Int16(8000 * sin(Double(i) * 0.06)) }

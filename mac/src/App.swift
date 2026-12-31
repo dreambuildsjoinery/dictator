@@ -564,6 +564,7 @@ final class Begin { var selected = "", place = Place(), at = Anchor(), mouse = C
         Timer.scheduledTimer(withTimeInterval: 0.05, repeats: true) { _ in MainActor.assumeIsolated {
             var s = "\(app.state) | " + app.bar.about
             for n in ["Friendly", "Professional", "Read it", "Read a summary", "Suggest reply", "Pause", "Play", "Done", "As I said it", "As it was", "Another idea", "Open settings", "x"] { if let p = app.bar.spot(n) { s += "\n\(n)=\(Int(p.x)),\(Int(p.y))" } }
+            s += "\ntrusted=\(AXIsProcessTrusted())"
             try? s.write(toFile: dir + "/shows.txt", atomically: true, encoding: .utf8)
         } }
     }
