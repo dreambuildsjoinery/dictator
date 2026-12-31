@@ -40,7 +40,7 @@ struct Hotkey: Equatable {
 
 // Watches the keyboard and mouse for your button. Runs on its own thread so nothing slows you down.
 final class Hooks: @unchecked Sendable {
-    var down: () -> Void = {}, up: () -> Void = {}, typed: () -> Void = {}, spoiled: () -> Void = {}
+    var down: (Double) -> Void = { _ in }, up: () -> Void = {}, typed: () -> Void = {}, spoiled: () -> Void = {}
     var clicked: (CGPoint) -> Void = { _ in }
     private let gate = NSLock()
     private var keys: [Hotkey] = [], tap: CFMachPort?, pressed: Hotkey?, capture: ((Hotkey?) -> Void)?, lone: Int?
@@ -90,22 +90,22 @@ final class Hooks: @unchecked Sendable {
             if done { c(h) }
             return !eat
         }
-        let all = keys, now = pressed
+        let all = keys, now = pressed, time = clockNow()
         var call: (() -> Void)?, pass = true
         switch type {
         case .keyDown:
             if let p = now, p.kind == .key, p.code == code { pass = false }        // it repeats while held
-            else if let h = all.first(where: { $0.kind == .key && $0.code == code && $0.fits(e.flags) }) { pressed = h; call = down; pass = false }
+            else if let h = all.first(where: { $0.kind == .key && $0.code == code && $0.fits(e.flags) }) { pressed = h; call = { [down] in down(time) }; pass = false }
             else if now?.kind == .modifier { call = spoiled }                       // Option + a letter is ordinary typing
             else { call = typed }
         case .keyUp: if let p = now, p.kind == .key, p.code == code { pressed = nil; call = up; pass = false }
         case .flagsChanged:
             guard let s = Hotkey.side[code] else { break }
             let on = e.flags.rawValue & s.1 != 0
-            if on, now == nil, let h = all.first(where: { $0.kind == .modifier && $0.code == code }) { pressed = h; call = down; pass = false }
+            if on, now == nil, let h = all.first(where: { $0.kind == .modifier && $0.code == code }) { pressed = h; call = { [down] in down(time) }; pass = false }
             else if !on, let p = now, p.kind == .modifier, p.code == code { pressed = nil; call = up; pass = false }
         case .otherMouseDown:
-            if let h = all.first(where: { $0.kind == .mouse && $0.code == button && $0.fits(e.flags) }) { pressed = h; call = down; pass = false }
+            if let h = all.first(where: { $0.kind == .mouse && $0.code == button && $0.fits(e.flags) }) { pressed = h; call = { [down] in down(time) }; pass = false }
         case .otherMouseUp: if let p = now, p.kind == .mouse, p.code == button { pressed = nil; call = up; pass = false }
         case .leftMouseDown, .rightMouseDown: let at = e.location, c = clicked; call = { c(at) }
         default: break

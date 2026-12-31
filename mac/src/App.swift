@@ -29,6 +29,7 @@ final class Begin { var selected = "", place = Place(), at = Anchor(), mouse = C
     private var talked = 0.0, stopped = 0.0, lastDraft = "", steady = "", seen = -1, looking = false, lookedAt = 0.0
     private var starting: Task<Begin, Never>?, started: Begin?
     private var adding = false          // this dictation continues the last one
+    private var pressedAt = 0.0         // when you really pressed, also when the Mac is busy
     private var downAt = 0.0, workers: [Task<Void, Never>] = []
     private var job = 0                 // goes up each time, so late answers are ignored
     private var lastText = "", again: (() async throws -> Void)?
@@ -42,7 +43,7 @@ final class Begin { var selected = "", place = Place(), at = Anchor(), mouse = C
         bar.tick = { [unowned self] in eachFrame() }
         rec.heard = { [weak self] b, p in self?.ears.get()?.push(b, p) }
         Input.holding = { [hooks] in hooks.holding }
-        hooks.down = { [weak self] in DispatchQueue.main.async { self?.buttonDown() } }
+        hooks.down = { [weak self] t in DispatchQueue.main.async { self?.pressedAt = t; self?.buttonDown() } }
         hooks.up = { [weak self] in DispatchQueue.main.async { self?.buttonUp() } }
         hooks.spoiled = { [weak self] in DispatchQueue.main.async { guard let me = self else { return }; me.typist?.touched = true; if me.state == .pending || me.state == .explaining { me.stop() } } }
         hooks.typed = { [weak self] in DispatchQueue.main.async { guard let me = self else { return }; me.typist?.touched = true; if [.tones, .message, .placing].contains(me.state) { me.close() } } }
@@ -158,7 +159,7 @@ final class Begin { var selected = "", place = Place(), at = Anchor(), mouse = C
     // ---------- the button ----------
 
     func buttonDown() {
-        if state == .talking { finish(); return }
+        if state == .talking { finish(byButton: true); return }
         guard [.idle, .tones, .message, .placing, .reading].contains(state) else { return }
         if state == .reading { stopReading(); bar.dismiss() }
         if Settings.secret.isEmpty { openSettings(); return }
@@ -169,7 +170,7 @@ final class Begin { var selected = "", place = Place(), at = Anchor(), mouse = C
     }
 
     private func begin(_ s: State, over: Bool) {
-        hideTimer?.invalidate(); lastUse = clockNow(); downAt = lastUse
+        hideTimer?.invalidate(); lastUse = clockNow(); downAt = over ? -1e9 : pressedAt
         newJob(); startLive()
         do { try rec.start(Settings.data.microphone) }
         catch { dropLive(false); bar.place(Anchor(), Focus.mouse); let e = error as? GeminiError; say(e?.message ?? "I can't use the microphone.", e?.badKey == true ? "Settings" : nil); return }
@@ -247,9 +248,9 @@ final class Begin { var selected = "", place = Place(), at = Anchor(), mouse = C
 
     // ---------- turning speech into text ----------
 
-    func finish() {
+    func finish(byButton: Bool = false) {
         guard [.talking, .explaining, .pending].contains(state) else { return }
-        let explain = state == .explaining, twice = !explain && clockNow() - downAt < 0.6, mine = job
+        let explain = state == .explaining, twice = !explain && byButton && pressedAt - downAt < 0.6, mine = job
         holdTimer?.invalidate(); state = .working
         let sound = rec.stop(), peak = rec.peak
         Beep.play(false)
