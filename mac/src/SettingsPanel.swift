@@ -4,8 +4,19 @@ import SwiftUI
 @MainActor final class SettingsModel: ObservableObject {
     unowned let app: App
     @Published var d = Settings.data
-    @Published var code = "", key = "", told = "", toldGood = false, checking = false, start = false, version = "You have version " + Updater.short, updating = false
-    @Published var grabbing = 0, keyNote = "", canType = false, canHear = false, canSee = false
+    @Published var code = ""
+    @Published var key = ""
+    @Published var told = ""
+    @Published var toldGood = false
+    @Published var checking = false
+    @Published var start = false
+    @Published var version = "You have version " + Updater.short
+    @Published var updating = false
+    @Published var grabbing = 0
+    @Published var keyNote = ""
+    @Published var canType = false
+    @Published var canHear = false
+    @Published var canSee = false
     let voices = [("Warm", "Sulafat"), ("Friendly", "Achird"), ("Clear", "Iapetus"), ("Soft", "Achernar"), ("Deep", "Algenib"), ("Mac voice (no internet needed)", "Mac")]
     let models = ["", "gemini-3.8-flash", "gemini-3.6-flash", "gemini-3.5-flash-lite"]
     var mics: [AVCaptureDevice] = Recorder.microphones()
